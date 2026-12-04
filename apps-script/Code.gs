@@ -17,7 +17,7 @@
 
 var CONFIG = {
   SHEET_ID: '1uEdRCRK61ZWU7If9S-YSXMErZdBXpxQfnocQQtNR9PU',
-  APPLY_TAB: 'আবেদন',
+  APPLY_TAB: 'সদস্য আবেদন',      // আগে ট্যাবের নাম "আবেদন" ছিল; পুরোনো নাম থাকলে নিজে বদলে যায়
   DONOR_TAB: 'প্রাথমিক দাতা আবেদন ফরম',      // দাতা নিবন্ধন ফরমের সব আবেদন (সব তথ্যসহ)
   DONOR_MEMBERS_TAB: 'দাতা সদস্য তালিকা',    // অনুমোদিত আবেদনগুলো (সব তথ্য ও অনুমোদনকারীসহ)
   FEEDBACK_TAB: 'মতামত',
@@ -30,8 +30,8 @@ var CONFIG = {
   },
   TYPE_LABEL: { general: 'সাধারণ সদস্য', expat: 'প্রবাসী সদস্য', junior: 'জুনিয়র সদস্য', donor: 'দাতা সদস্য' },
   FEES: { general: 1000, expat: 1200, junior: 100, donor: 1000 },
-  REF_DISCOUNT: 0.2,                                   // রেফারেন্স থাকলে নিবন্ধন ফির ২০% কম
-  REF_LABEL: { none: 'কোন সূত্র/সুপারিশ নেই', junior: 'জুনিয়র সদস্য ছিলাম', general: 'সাধারণ সদস্য ছিলাম', expat: 'প্রবাসী সদস্য ছিলাম', donor: 'দাতা সদস্য ছিলাম' },
+  REF_DISCOUNT: 0,                                     // সূত্র/সুপারিশে কোনো ছাড় নেই
+  REF_LABEL: { none: 'কোন সূত্র/সুপারিশ নেই', junior: 'জুনিয়র সদস্য ছিলাম', general: 'সাধারণ সদস্য ছিলাম', expat: 'প্রবাসী সদস্য ছিলাম', donor: 'দাতা সদস্য ছিলাম', former: 'পূর্বের সদস্য' },
   MAX_PHOTO_BYTES: 8 * 1024 * 1024,
   MAX_PDF_BYTES: 4 * 1024 * 1024,
 
@@ -60,7 +60,7 @@ var APPLY_HEADERS = [
   'শিক্ষাগত যোগ্যতা', 'পেশা', 'ধর্ম', 'এনআইডি', 'জন্মনিবন্ধন সনদ নম্বর', 'ফোন', 'ওয়াটসঅ্যাপ', 'ইমেইল',
   'স্থায়ী: বিভাগ', 'স্থায়ী: জেলা', 'স্থায়ী: উপজেলা/সিটি', 'স্থায়ী: থানা', 'স্থায়ী: ইউনিয়ন/পৌরসভা', 'স্থায়ী: ওয়ার্ড',
   'স্থায়ী: পোস্ট অফিস', 'স্থায়ী: গ্রাম', 'স্থায়ী: পাড়া',
-  'বর্তমান ঠিকানা', 'বর্তমান বসবাসরত দেশের নাম', 'পিডিএফ লিংক', 'অবস্থা', 'সূত্র/সুপারিশ', 'ছবি', 'ছবির লিংক', 'সূত্র/সুপারিশ প্রমাণক', 'অনুমোদনকারী', 'যাচাই কোড', 'দাতার ধরণ', 'অনুমোদনের অবস্থা', 'তালিকাভুক্তির তারিখ', 'অনুমোদন আইডি'
+  'বর্তমান ঠিকানা', 'বর্তমান বসবাসরত দেশের নাম', 'পিডিএফ লিংক', 'অবস্থা', 'সূত্র/সুপারিশ', 'ছবি', 'ছবির লিংক', 'সূত্র/সুপারিশ প্রমাণক', 'অনুমোদনকারী', 'যাচাই কোড', 'দাতার ধরণ', 'অনুমোদনের অবস্থা', 'তালিকাভুক্তির তারিখ', 'অনুমোদন আইডি', 'সদস্যপদের তারিখ', 'সদস্যপদের অবস্থা'
 ];
 var FEEDBACK_HEADERS = ['সময়', 'নাম', 'যোগাযোগ', 'মতামত'];
 
@@ -102,6 +102,7 @@ function json_(obj) {
 function sheet_(name, headers) {
   var ss = SpreadsheetApp.openById(CONFIG.SHEET_ID);
   var sh = ss.getSheetByName(name);
+  if (!sh && name === CONFIG.APPLY_TAB && ss.getSheetByName('আবেদন')) { sh = ss.getSheetByName('আবেদন'); sh.setName(name); }
   if (!sh && name === CONFIG.DONOR_TAB && ss.getSheetByName('দাতা আবেদন')) { sh = ss.getSheetByName('দাতা আবেদন'); sh.setName(name); }      // আগের নাম থাকলে নাম বদলে নেয়
   if (!sh) sh = ss.insertSheet(name);
   if (sh.getLastRow() === 0) {
@@ -248,7 +249,7 @@ function normName_(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
 function dbSheet_() {
   var ss = SpreadsheetApp.openById(CONFIG.SHEET_ID);
-  var skip = [CONFIG.APPLY_TAB, CONFIG.DONOR_TAB, CONFIG.DONOR_MEMBERS_TAB, 'দাতা আবেদন', CONFIG.PERMIT_TAB, CONFIG.FEEDBACK_TAB];
+  var skip = [CONFIG.APPLY_TAB, 'আবেদন', CONFIG.DONOR_TAB, CONFIG.DONOR_MEMBERS_TAB, 'দাতা আবেদন', CONFIG.PERMIT_TAB, CONFIG.FEEDBACK_TAB];
   var list = CONFIG.DB_TAB ? [ss.getSheetByName(CONFIG.DB_TAB)] : ss.getSheets().filter(function (s) { return skip.indexOf(s.getName()) < 0; });
   for (var i = 0; i < list.length; i++) {
     var sh = list[i]; if (!sh) continue;
@@ -531,9 +532,10 @@ function submit_(d) {
   var ref = String(d.reference || 'none');
   if (!CONFIG.REF_LABEL[ref]) return { ok: false, error: 'invalid reference' };
   if (ref === type) return { ok: false, error: 'reference not allowed for this type' };
+  if (ref === 'former' && type !== 'general') return { ok: false, error: 'reference not allowed for this type' };
   var proof = safe_(d.referenceProof, 120);
   if (ref !== 'none' && !proof) return { ok: false, error: 'reference proof required' };
-  var fee = Math.round(CONFIG.FEES[type] * (ref === 'none' ? 1 : 1 - CONFIG.REF_DISCOUNT));
+  var fee = ref === 'former' ? 10 : Math.round(CONFIG.FEES[type] * (ref === 'none' ? 1 : 1 - CONFIG.REF_DISCOUNT));      // পূর্বের সদস্য: ১০ টাকা (পূর্বে পরিশোধিত)
 
   var accessId = String(d.accessId || '');
   if (!isDonor && !/^[0-9a-f]{32}$/.test(accessId)) return { ok: false, error: 'permission' };
@@ -597,10 +599,15 @@ function submit_(d) {
     }
     var t = nowInfo_();
 
-    // ক্রমিক ফরম নম্বর: STS-২০২৬-০০০১ (বছর অনুযায়ী নতুন করে শুরু); দাতা: STS/D-00001 (বছরহীন, আলাদা ধারা)
+    // ক্রমিক ফরম নম্বর: STS-২০২৬-০০৩৪, সাল বদলালেও ক্রম চলতে থাকে (STS-২০২৭-০০৩৫); দাতা: STS/D-00001 (বছরহীন, আলাদা ধারা)
     var props = PropertiesService.getScriptProperties();
-    var key = isDonor ? 'seqd_all' : 'seq_' + t.year;
-    var seq = Number(props.getProperty(key) || 0) + 1;
+    var key = isDonor ? 'seqd_all' : 'seq_all';
+    var last = props.getProperty(key);
+    if (last === null && !isDonor) {      // প্রথমবার: আগের বছরভিত্তিক ক্রমের সর্বোচ্চ থেকে চালিয়ে যায়
+      var all = props.getProperties(); last = 0;
+      Object.keys(all).forEach(function (k) { if (/^seq_\d{4}$/.test(k)) last = Math.max(last, Number(all[k]) || 0); });
+    }
+    var seq = Number(last || 0) + 1;
     props.setProperty(key, String(seq));
     var formNo = isDonor ? 'STS/D-' + ('00000' + seq).slice(-5) : 'STS-' + t.year + '-' + ('0000' + seq).slice(-4);
 
