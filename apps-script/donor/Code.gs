@@ -34,6 +34,7 @@ var CONFIG = {
   DONOR_VALID_DAYS: 7              // অনুমোদন/বাতিল লিংক এত দিন কার্যকর থাকে
 };
 
+var RESET_SEQ_VERSION = 'v1';      // বদলালে ফরম নম্বর (STS/D-…) আবার একবার ১ থেকে শুরু হয়
 var ADDR_PARTS = ['বিভাগ', 'জেলা', 'উপজেলা/সিটি', 'ওয়ার্ড নম্বর (সিটি কর্পোরেশন)', 'থানা', 'ইউনিয়ন/পৌরসভা', 'ওয়ার্ড নম্বর (ইউনিয়ন/পৌরসভা)', 'পোস্ট অফিস', 'গ্রাম', 'পাড়া'];
 function addrHeaders_(pre) { return ADDR_PARTS.map(function (x) { return pre + ': ' + x; }); }
 function addrCells_(pre, a, rec) {
@@ -192,6 +193,13 @@ function sign_(rid, verdict, idx) {
 var HONOR_RE = /^(মোঃ|মো\.|মোহাম্মদ|মুহাম্মদ|মোহাঃ|মোছাঃ|মোছাম্মৎ|মোসাঃ|মোসাম্মৎ)\s+/;
 var BN_NAME_RE = /^[\u0980-\u09FF\u200c\u200d\s.\-]+$/;
 var EN_NAME_RE = /^[A-Za-z\s.\-']+$/;
+// ব্লক করা নাম: এই নামে আবেদন/অনুমতি চলবে না (ফাঁকা/বিশেষ অক্ষর বাদ দিয়ে মেলানো হয়)
+var BLOCKED_NAMES = ['মোজাহিদ আহমদ'];
+function isBlocked_(name) {
+  var n = String(name || '').replace(/[\s\u200b-\u200d\u00a0]+/g, '');
+  return BLOCKED_NAMES.some(function (b) { return b.replace(/\s+/g, '') === n; });
+}
+
 function normName_(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 
 function dbSheet_() {
@@ -307,6 +315,7 @@ function submit_(d) {
     if (!String(d[required[i]] || '').trim()) return { ok: false, error: 'missing ' + required[i] };
   }
   if (!BN_NAME_RE.test(String(d.nameBn))) return { ok: false, error: 'nameBn must be bengali' };
+  if (isBlocked_(d.nameBn)) return { ok: false, error: 'blocked' };
   if (String(d.nameEn || '').trim() && !EN_NAME_RE.test(String(d.nameEn))) return { ok: false, error: 'nameEn must be english' };
   if (d.email && !/^[\x21-\x7E]+$/.test(String(d.email))) return { ok: false, error: 'email must be english' };
   var cu = d.cur || {};
@@ -340,6 +349,7 @@ function submit_(d) {
 
     // ক্রমিক ফরম নম্বর: STS/D-00001 (বছরহীন)
     var props = PropertiesService.getScriptProperties();
+    if (props.getProperty('seq_reset') !== RESET_SEQ_VERSION) { props.deleteProperty('seqd_all'); props.setProperty('seq_reset', RESET_SEQ_VERSION); }      // একবার ১ থেকে শুরু
     var seq = Number(props.getProperty('seqd_all') || 0) + 1;
     props.setProperty('seqd_all', String(seq));
     var formNo = 'STS/D-' + ('00000' + seq).slice(-5);
