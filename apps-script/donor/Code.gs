@@ -25,8 +25,8 @@ var CONFIG = {
   MAX_PDF_BYTES: 4 * 1024 * 1024,
 
   // নামের ডাটাবেইজ (সাজেশনের জন্য): ফাঁকা রাখলে আবেদন/অনুমতি/মতামত/দাতা বাদে প্রথম উপযুক্ত ট্যাব
-  DB_TAB: '',
-  SUGGEST_MAX: 8,
+  DB_TAB: 'জনতালিকা',        // নামের ডাটাবেইজের ট্যাব (নামের ফাঁকা/অদৃশ্য অক্ষরের পার্থক্য উপেক্ষা করে খোঁজে; না পেলে আগের মতো নিজে বেছে নেয়)
+  SUGGEST_MAX: 12,
   SUGGEST_MAX_PER_MIN: 90,
 
   APPROVERS: ['srijonshil2011@gmail.com', 'chairmanofsts@gmail.com'],
@@ -50,7 +50,7 @@ var DONOR_HEADERS = [
   'নাম (বাংলা)', 'নাম (ইংরেজি)', 'পিতার নাম', 'মাতার নাম', 'জন্ম তারিখ', 'লিঙ্গ', 'রক্ত গ্রুপ',
   'শিক্ষাগত যোগ্যতা', 'পেশা', 'ধর্ম', 'এনআইডি', 'ফোন', 'ওয়াটসঅ্যাপ', 'ইমেইল', 'দাতার ধরণ'
 ].concat(addrHeaders_('স্থায়ী'), ['বর্তমান ঠিকানা'], addrHeaders_('বর্তমান'), [
-  'পিডিএফ লিংক', 'অবস্থা', 'ছবি', 'ছবির লিংক', 'যাচাই কোড',
+  'পিডিএফ লিংক', 'আপলোড ফরম', 'অবস্থা', 'ছবি', 'ছবির লিংক', 'যাচাই কোড',
   'অনুমোদনের অবস্থা', 'অনুমোদনকারী', 'অনুমোদন আইডি', 'অনুমোদনের আইপি', 'অনুমোদনের ডিভাইস'
 ]);
 
@@ -194,10 +194,19 @@ var HONOR_RE = /^(মোঃ|মো\.|মোহাম্মদ|মুহাম্
 var BN_NAME_RE = /^[\u0980-\u09FF\u200c\u200d\s.\-]+$/;
 var EN_NAME_RE = /^[A-Za-z\s.\-']+$/;
 // ব্লক করা নাম: এই নামে আবেদন/অনুমতি চলবে না (ফাঁকা/বিশেষ অক্ষর বাদ দিয়ে মেলানো হয়)
-var BLOCKED_NAMES = ['মোজাহিদ আহমদ'];
+var BLOCKED_NAMES = ['মোজাহিদ আহমদ', 'মোজাহিদ আহমেদ', 'মুজাহিদ আহমদ', 'মুজাহিদ আহমেদ', 'মোজাহেদ আহমদ', 'মোজাহিদ আহম্মদ', 'মুজাহিদ আহম্মদ'];
+function blockKey_(s) {      // ইউনিকোডের রূপভেদ (ো/য়), ফাঁকা ও অদৃশ্য অক্ষর বাদ দিয়ে তুলনার চাবি
+  return String(s || '').normalize('NFC').replace('\u09cb', '\u09c7\u09be').replace('\u09df', '\u09af\u09bc').replace(/[\s\u200b-\u200d\u00a0\u2060\ufeff]+/g, '');
+}
+var BLOCKED_PHONES = ['01753044830'];      // ব্লক করা ফোন নম্বর (+৮৮০ থাকুক বা না থাকুক)
+function isBlockedPhone_(p) {
+  var n = enDigits_(String(p || '')).replace(/\D/g, '').replace(/^8800?/, '0');
+  if (n && n.charAt(0) !== '0') n = '0' + n;
+  return !!n && BLOCKED_PHONES.indexOf(n) >= 0;
+}
 function isBlocked_(name) {
-  var n = String(name || '').replace(/[\s\u200b-\u200d\u00a0]+/g, '');
-  return BLOCKED_NAMES.some(function (b) { return b.replace(/\s+/g, '') === n; });
+  var n = blockKey_(name);
+  return BLOCKED_NAMES.some(function (b) { return blockKey_(b) === n; });
 }
 
 function normName_(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
@@ -205,7 +214,9 @@ function normName_(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
 function dbSheet_() {
   var ss = SpreadsheetApp.openById(CONFIG.SHEET_ID);
   var skip = [CONFIG.DONOR_TAB, CONFIG.DONOR_MEMBERS_TAB, 'দাতা আবেদন', 'সদস্য আবেদন', 'আবেদন', 'অনুমতি', 'মতামত'];
-  var list = CONFIG.DB_TAB ? [ss.getSheetByName(CONFIG.DB_TAB)] : ss.getSheets().filter(function (s) { return skip.indexOf(s.getName()) < 0; });
+  var list = [];
+  if (CONFIG.DB_TAB) list = ss.getSheets().filter(function (s) { return blockKey_(s.getName()) === blockKey_(CONFIG.DB_TAB); });
+  if (!list.length) list = ss.getSheets().filter(function (s) { return skip.indexOf(s.getName()) < 0; });
   for (var i = 0; i < list.length; i++) {
     var sh = list[i]; if (!sh) continue;
     var cols = dbCols_(sh);
@@ -296,11 +307,13 @@ function suggest_(r) {
   var cnt = Number(cache.get(key) || 0) + 1;
   cache.put(key, String(cnt), 120);
   if (cnt > CONFIG.SUGGEST_MAX_PER_MIN) return { ok: false, error: 'busy' };
-  var items = [], all = dbLoad_();
+  var items = [], rest = [], all = dbLoad_(), qk = blockKey_(q);
   for (var i = 0; i < all.length && items.length < CONFIG.SUGGEST_MAX; i++) {
-    var n = all[i].n;
-    if (n.indexOf(q) === 0 || n.replace(HONOR_RE, '').indexOf(q) === 0) items.push({ k: all[i].r, n: n, m: all[i].m });
+    var n = all[i].n, nk = blockKey_(n);
+    if (nk.indexOf(qk) === 0 || blockKey_(n.replace(HONOR_RE, '')).indexOf(qk) === 0) items.push({ k: all[i].r, n: n, m: all[i].m });      // নামের শুরুর মিল আগে
+    else if (rest.length < CONFIG.SUGGEST_MAX && qk.length >= 2 && nk.indexOf(qk) > 0) rest.push({ k: all[i].r, n: n, m: all[i].m });      // নামের মাঝের অংশের মিল পরে
   }
+  items = items.concat(rest).slice(0, CONFIG.SUGGEST_MAX);
   return { ok: true, items: items };
 }
 
@@ -315,7 +328,7 @@ function submit_(d) {
     if (!String(d[required[i]] || '').trim()) return { ok: false, error: 'missing ' + required[i] };
   }
   if (!BN_NAME_RE.test(String(d.nameBn))) return { ok: false, error: 'nameBn must be bengali' };
-  if (isBlocked_(d.nameBn)) return { ok: false, error: 'blocked' };
+  if (isBlocked_(d.nameBn) || isBlockedPhone_(d.phone) || isBlockedPhone_(d.whatsapp)) return { ok: false, error: 'blocked' };
   if (String(d.nameEn || '').trim() && !EN_NAME_RE.test(String(d.nameEn))) return { ok: false, error: 'nameEn must be english' };
   if (d.email && !/^[\x21-\x7E]+$/.test(String(d.email))) return { ok: false, error: 'email must be english' };
   var cu = d.cur || {};
@@ -367,7 +380,7 @@ function submit_(d) {
       'ফোন': d.phone ? "'" + safe_(d.phone, 20) : '', 'ওয়াটসঅ্যাপ': d.whatsapp ? "'" + safe_(d.whatsapp, 20) : '', 'ইমেইল': safe_(d.email, 120),
       'দাতার ধরণ': dk === 'noagaon' ? 'নোয়াগাঁও গ্রামের' : 'অন্য গ্রাম/মহল্লা/এলাকার',
       'বর্তমান ঠিকানা': same ? 'স্থায়ী ঠিকানার অনুরূপ' : 'বর্তমান ঠিকানা ভিন্ন',
-      'পিডিএফ লিংক': '', 'অবস্থা': 'পিডিএফ অপেক্ষমাণ', 'ছবি': '', 'ছবির লিংক': '', 'যাচাই কোড': vcode,
+      'পিডিএফ লিংক': '', 'আপলোড ফরম': '', 'অবস্থা': 'পিডিএফ অপেক্ষমাণ', 'ছবি': '', 'ছবির লিংক': '', 'যাচাই কোড': vcode,
       'অনুমোদনের অবস্থা': 'অনুমোদনের অপেক্ষায়', 'অনুমোদন আইডি': did
     };
     addrCells_('স্থায়ী', perm, rec);
